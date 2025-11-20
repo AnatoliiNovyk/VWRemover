@@ -1,0 +1,21 @@
+# Video Watermark Remover – Copilot Instructions
+- **Scope**: Single FastAPI backend in `backend-gemini-api.py` exposing Gemini-powered watermark removal for videos (`/api/remove-watermark-video`) and photos (`/api/remove-object-photo`). No other Python modules exist.
+- **Runtime flow**: Upload is saved into `uploads/`, frames extracted via OpenCV, each frame sent to Google Gemini (`MODEL = "gemini-2.0-flash-exp"`), responses reassembled with `create_video_from_frames`, and the mp4 served back from `outputs/`.
+- **Key helpers**: Reuse `extract_frames`, `process_frame_with_gemini`, and `create_video_from_frames`; they expect OpenCV `np.ndarray` frames and handle logging/progress—extend these rather than re-implementing frame IO.
+- **Gemini integration**: Requests are synchronous (`generate_content` per frame) to stay under rate limits; if you add parallelism, gate it behind throttling or batching to avoid Gemini quota errors.
+- **Prompting**: The prompt embedded in `process_frame_with_gemini` is tuned for watermark removal—change with caution and document side effects if editing.
+- **Environment**: Code reads `GEMINI_API_KEY` from the environment at import-time; copy `.env.gemini` → `.env`, export the key (or add `python-dotenv` loading) before importing the module.
+- **Directories**: `uploads/`, `outputs/`, and `temp/` are auto-created relative to repo root; keep file paths relative so the worker can run from any cwd.
+- **Cost controls**: Endpoint maps `quality=fast|balanced` to frame skipping ratios (`every_nth` mapping). Honor these enums when adding modes so the UX stays predictable and cost estimates remain accurate.
+- **Responses**: JSON payloads include `status`, message strings, and `estimated_cost`; preserve these keys to avoid breaking the front-end expectations described in `QUICKSTART-GEMINI.md`.
+- **Error handling**: On processing failure the service returns HTTP 500; prefer raising `HTTPException` with descriptive text and log via the module-level `logger`.
+- **Testing**: There is no automated test suite; smoke tests rely on `curl` calls shown in `QUICKSTART-GEMINI.md` (e.g., `curl http://localhost:8000/health`). Mention these when guiding validation.
+- **Running locally**: Install with `pip install -r requirements-gemini.txt`, set `GEMINI_API_KEY`, and run `python backend-gemini-api.py` (or `uvicorn backend-gemini-api:app --reload`).
+- **Deployment**: Docker snippets in `QUICKSTART-GEMINI.md` expect the same entrypoint; keep requirements slim and avoid OS-level dependencies beyond OpenCV.
+- **Media limits**: `.env.gemini` documents `MAX_VIDEO_SIZE`, `MAX_FRAMES`, and `FRAME_SAMPLING` but the script currently hardcodes values; if you wire these up, treat them as soft caps and validate before processing.
+- **CORS/open access**: CORS allows `*`; if you add auth, adjust `allow_origins` accordingly.
+- **Logging**: Uses global logger with INFO level; keep additional logs consistent (`logger.info/debug/error`) and avoid print statements.
+- **File cleanup**: Current flow leaves uploads and outputs on disk; if you change lifecycle, ensure download endpoint still finds files and background cleanup does not race with responses.
+- **Image endpoint**: `/api/remove-object-photo` expects JPEG uploads and returns a `data:image/png;base64,...` string—mirror that format for new media endpoints so the UI consumes them without changes.
+- **Health/pricing**: `/health` probes Gemini availability; `/api/pricing` is static metadata. Update both when changing models/pricing to keep monitoring accurate.
+- **Docs reference**: Align code comments and new instructions with `QUICKSTART-GEMINI.md` and `GEMINI-VERSION-SUMMARY.md`, which users rely on for onboarding.
